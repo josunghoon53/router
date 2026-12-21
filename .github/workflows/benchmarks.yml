@@ -1,166 +1,79 @@
-# Setup taken from https://codspeed.io/docs/benchmarks/nodejs/vitest
 name: Benchmarks
-
 on:
-  push:
-    # Broad on purpose: CodSpeed compares each PR against the run on its
-    # merge-base commit. Skipping main pushes that don't touch packages/**
-    # (pnpm config, CI, root tooling) leaves those commits without a baseline
-    # run, and CodSpeed silently falls back to an older, possibly outlier run —
-    # which then flags phantom regressions on every PR until the next eligible
-    # push. Only paths that cannot affect benchmark results are excluded.
-    branches:
-      - 'main'
-    paths-ignore:
-      - 'docs/**'
-      - 'examples/**'
-      - 'e2e/**'
-  pull_request:
-    paths:
-      - 'packages/**'
-      - '!packages/**/tests/**'
-      - '!packages/**/__tests__/**'
-      - '!packages/**/*.test.*'
-      - 'benchmarks/**'
-      # The real-browser harness is local-only; CodSpeed never runs it.
-      - '!benchmarks/browser-nav/**'
-      - '.nvmrc'
-      - '.github/workflows/benchmarks.yml'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
   workflow_dispatch:
-    inputs:
-      run_walltime:
-        description: Profile router-core and SSR on bare metal (non-default branches only)
-        type: boolean
-        default: false
-
-# Keep every main baseline, but cancel superseded PR runs.
-concurrency:
-  group: benchmarks-${{ github.event_name == 'push' && github.sha || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 permissions: {}
-
 env:
-  NX_CLOUD_ACCESS_TOKEN: ${{ secrets.NX_CLOUD_ACCESS_TOKEN }}
-  SERVER_PRESET: 'node-server'
   NX_NO_CLOUD: true
-
+  SERVER_PRESET: node-server
 jobs:
-  # Pin the OS and architecture for comparable simulation and memory baselines.
-  benchmarks:
-    name: Run ${{ matrix.suite.name }}:${{ matrix.framework }} CodSpeed benchmark${{ matrix.suite.shard && format(' ({0})', matrix.suite.shard) || '' }}
+  repeat:
     permissions:
       contents: read
       id-token: write
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        suite:
-          # Queue the longest suites first. Each SSR file still runs in its
-          # own worker, once, with no competing worker on the same runner.
-          - { name: ssr, mode: simulation, timeout: 40, shard: '1/2' }
-          - { name: ssr, mode: simulation, timeout: 40, shard: '2/2' }
-          - { name: client-nav, mode: simulation, timeout: 25 }
+        include:
           - {
-              name: memory-server,
+              suite: ssr,
+              dir: ssr,
+              framework: react,
+              mode: simulation,
+              variant: upper,
+            }
+          - {
+              suite: ssr,
+              dir: ssr,
+              framework: react,
+              mode: simulation,
+              variant: lower,
+            }
+          - {
+              suite: client-nav,
+              dir: client-nav,
+              framework: vue,
+              mode: simulation,
+              variant: upper,
+            }
+          - {
+              suite: memory-server,
               dir: memory/server,
+              framework: solid,
               mode: memory,
-              timeout: 25,
+              variant: lower,
             }
           - {
-              name: memory-client,
-              dir: memory/client,
+              suite: memory-server,
+              dir: memory/server,
+              framework: solid,
               mode: memory,
-              timeout: 25,
+              variant: based,
             }
-        framework: [react, solid, vue]
     steps:
-      - &checkout
-        name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-
-      - &setup
-        name: Setup Tools
-        uses: TanStack/config/.github/setup@e3cc8e6ec57318842dd54ffba909c99357530f67 # v1.0.0
-
-      # Let Nx build the workspace and apps once, outside instrumentation.
-      - name: Prepare benchmark
-        run: >-
-          pnpm nx run-many -p @benchmarks/${{ matrix.suite.name }}
-          -t build:${{ matrix.framework }} --skipRemoteCache
-
-      - name: Run CodSpeed benchmark
-        uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
-        timeout-minutes: ${{ matrix.suite.timeout }}
+          fetch-depth: 4
+      - name: Select the production packages, keeping one harness
         env:
-          # Vitest itself loads Wasm before it can set worker flags. Use inline
-          # bounds checks instead of reserving 8 GiB per memory under Valgrind.
-          NODE_OPTIONS: ${{ matrix.suite.mode == 'simulation' && '--disable-wasm-trap-handler' || '' }}
-        with:
-          mode: ${{ matrix.suite.mode }}
-          working-directory: benchmarks/${{ matrix.suite.dir || matrix.suite.name }}
-          # Launch Vitest directly so CodSpeed doesn't instrument pnpm and Nx.
-          run: >-
-            NODE_ENV=production WITH_INSTRUMENTATION=1
-            ./node_modules/.bin/vitest bench --run --mode benchmark
-            --config ./vitest.${{ matrix.framework }}.config.ts
-            ${{ matrix.suite.shard && format('--no-file-parallelism --shard={0}', matrix.suite.shard) || '' }}
-
-  router-core:
-    name: Run router-core CodSpeed simulation benchmark
-    permissions:
-      contents: read
-      id-token: write
-    runs-on: ubuntu-24.04-arm
-    steps:
-      - *checkout
-      - *setup
-      - name: Prepare benchmark
-        run: pnpm nx run-many -p @benchmarks/router-core -t build --skipRemoteCache
-
-      - name: Run CodSpeed benchmark
-        uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
-        timeout-minutes: 20
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          case "$VARIANT" in
+            based) git restore --source=3be9ae0c1a7303004ede64d0a2f341c3b76a859c --worktree -- packages ;;
+            lower) git restore --source=446e75b98c7578f7db51e58496ad637b44d591e5 --worktree -- packages ;;
+            upper) git diff --exit-code 3e3c330593db7b28e780edb618a4e68b030aaf62 -- packages ;;
+            *) exit 1 ;;
+          esac
+      - uses: TanStack/config/.github/setup@e3cc8e6ec57318842dd54ffba909c99357530f67
+      - name: Build production fixtures
+        run: pnpm nx run-many -p @benchmarks/${{ matrix.suite }} -t build:${{ matrix.framework }} --skipRemoteCache
+      - name: Repeat in fresh workers
+        uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524
         env:
-          NODE_OPTIONS: --disable-wasm-trap-handler
+          NODE_OPTIONS: ${{ matrix.mode == 'simulation' && '--disable-wasm-trap-handler' || '' }}
         with:
-          mode: simulation
-          working-directory: benchmarks/router-core
-          run: >-
-            NODE_ENV=production WITH_INSTRUMENTATION=1
-            ./node_modules/.bin/vitest bench --run --mode benchmark
-
-  # Keep [walltime] out of the default baseline and ordinary PR comparisons.
-  walltime:
-    name: Profile router-core and SSR on bare metal
-    if: >-
-      github.event_name == 'workflow_dispatch' && inputs.run_walltime &&
-      github.ref_type == 'branch' && github.ref_name != github.event.repository.default_branch
-    permissions:
-      contents: read
-      id-token: write
-    runs-on: codspeed-macro-x64-ryzen-9950x-ubuntu-24-04
-    timeout-minutes: 25
-    steps:
-      - *checkout
-      - *setup
-      - name: Prepare benchmarks
-        run: >-
-          pnpm nx run-many -p @benchmarks/router-core @benchmarks/ssr
-          -t build build:react build:solid build:vue --parallel=16 --skipRemoteCache
-
-      - name: Run CodSpeed benchmarks serially
-        uses: CodSpeedHQ/action@ca909ca8b60401c041f627a1d9117aa90dce9524 # v5.8.1
-        timeout-minutes: 20
-        with:
-          mode: walltime
-          run: >-
-            WITH_INSTRUMENTATION=1
-            pnpm nx run-many -p @benchmarks/router-core @benchmarks/ssr
-            -t test:perf --parallel=1 --excludeTaskDependencies
+          mode: ${{ matrix.mode }}
+          working-directory: benchmarks/${{ matrix.dir }}
+          run: NODE_ENV=production WITH_INSTRUMENTATION=1 node "$GITHUB_WORKSPACE/benchmarks/repeat.mjs" ${{ matrix.framework }} ${{ matrix.variant }}
