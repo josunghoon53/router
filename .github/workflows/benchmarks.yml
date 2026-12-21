@@ -30,25 +30,11 @@ jobs:
               mode: simulation,
               variant: lower,
             }
-          - {
-              suite: client-nav,
-              dir: client-nav,
-              framework: vue,
-              mode: simulation,
-              variant: upper,
-            }
-          - {
-              suite: client-nav,
-              dir: client-nav,
-              framework: vue,
-              mode: simulation,
-              variant: lower,
-            }
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
         with:
           persist-credentials: false
-          fetch-depth: 6
+          fetch-depth: 8
       - name: Select the production packages, keeping one harness
         env:
           VARIANT: ${{ matrix.variant }}

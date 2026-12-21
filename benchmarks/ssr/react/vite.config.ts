@@ -23,7 +23,7 @@ export default defineConfig({
     minify: false,
   },
   test: {
-    execArgv: cpuSimulationExecArgv('--minor-ms'),
+    execArgv: cpuSimulationExecArgv(),
     isolate: true,
     name: '@benchmarks/ssr (react)',
     watch: false,
