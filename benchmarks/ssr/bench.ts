@@ -1,6 +1,13 @@
 import { test } from 'vitest'
-import { cpuBenchmark } from '../cpu-simulation'
+import { cpuBenchmark, isCodSpeedAnalysis } from '../cpu-simulation'
 import type { BenchOptions } from 'vitest'
+
+// Keep garbage from earlier warmups out of the next router setup.
+export function collectBeforeSetup() {
+  if (isCodSpeedAnalysis()) {
+    global.gc!()
+  }
+}
 
 export function ssrBench(
   name: string,

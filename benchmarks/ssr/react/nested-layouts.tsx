@@ -15,7 +15,7 @@ import {
   attachRouterServerSsrUtils,
   renderRouterToString,
 } from '@tanstack/react-router/ssr/server'
-import { ssrBench } from '../bench'
+import { collectBeforeSetup, ssrBench } from '../bench'
 import type { AnyRoute, AnyRouter } from '@tanstack/react-router'
 
 declare module '@tanstack/react-router' {
@@ -121,6 +121,7 @@ export function nestedLayoutBench(
     },
     {
       async beforeEach() {
+        collectBeforeSetup()
         router = createRouter({
           routeTree,
           history: createMemoryHistory({ initialEntries: [path] }),

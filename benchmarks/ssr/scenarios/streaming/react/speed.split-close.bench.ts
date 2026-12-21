@@ -9,7 +9,7 @@ import {
   attachRouterServerSsrUtils,
   transformReadableStreamWithRouter,
 } from '@tanstack/react-router/ssr/server'
-import { ssrBench } from '../../../bench'
+import { collectBeforeSetup, ssrBench } from '../../../bench'
 
 const encoder = new TextEncoder()
 const close = '</body></html>'
@@ -79,6 +79,7 @@ ssrBench(
   },
   {
     async beforeEach() {
+      collectBeforeSetup()
       stream = await prepareStream()
     },
   },
