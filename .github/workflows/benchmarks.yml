@@ -38,18 +38,11 @@ jobs:
               variant: upper,
             }
           - {
-              suite: memory-server,
-              dir: memory/server,
-              framework: solid,
-              mode: memory,
+              suite: client-nav,
+              dir: client-nav,
+              framework: vue,
+              mode: simulation,
               variant: lower,
-            }
-          - {
-              suite: memory-server,
-              dir: memory/server,
-              framework: solid,
-              mode: memory,
-              variant: based,
             }
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
